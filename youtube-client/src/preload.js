@@ -1,4 +1,17 @@
-const { ipcRenderer, webFrame } = require('electron');
+const { ipcRenderer, webFrame, contextBridge } = require('electron');
+
+// The built-in Feed page (ytc://feed/) gets a small API; YouTube pages don't.
+if (location.protocol === 'ytc:') {
+  contextBridge.exposeInMainWorld('ytc', {
+    state: () => ipcRenderer.invoke('feed:state'),
+    fetch: (id, force) => ipcRenderer.invoke('feed:fetch', id, force),
+    add: (input) => ipcRenderer.invoke('feed:add', input),
+    remove: (id) => ipcRenderer.invoke('feed:remove', id),
+    import: (list) => ipcRenderer.invoke('feed:import', list),
+    watched: (videoId) => ipcRenderer.invoke('feed:watched', videoId),
+    prefs: (prefs) => ipcRenderer.invoke('feed:prefs', prefs),
+  });
+}
 
 // Settings are fetched synchronously so the codec patch is in place before
 // any of YouTube's own scripts run.

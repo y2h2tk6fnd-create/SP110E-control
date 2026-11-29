@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>My Feed</title>
+  <link rel="stylesheet" href="feed.css">
+</head>
+<body>
+  <header id="bar">
+    <h1>My Feed</h1>
+    <div class="controls">
+      <label class="toggle"><input type="checkbox" id="hideShorts"> Hide Shorts</label>
+      <label class="toggle"><input type="checkbox" id="unwatchedOnly"> Unwatched only</label>
+      <button id="refresh" title="Refresh (R)">Refresh</button>
+      <button id="manage">Channels</button>
+      <a class="button" href="https://www.youtube.com/">YouTube</a>
+    </div>
+  </header>
+
+  <nav id="chips" aria-label="Filter by channel"></nav>
+  <p id="status" role="status"></p>
+  <main id="grid"></main>
+
+  <section id="empty" hidden>
+    <h2>No channels yet</h2>
+    <p>Add channels to see their newest uploads here, newest first.</p>
+    <ul>
+      <li>Click <b>Channels</b> and paste a channel link or @handle.</li>
+      <li>Or, while watching a video or browsing a channel, choose <b>History → Add This Channel to Feed</b> (<span class="kbd" data-mac="⇧⌘A" data-other="Ctrl+Shift+A"></span>).</li>
+      <li>Or import <code>subscriptions.csv</code> from Google Takeout.</li>
+    </ul>
+    <button id="emptyManage">Add channels</button>
+  </section>
+
+  <dialog id="dlg">
+    <form id="addForm">
+      <h2>Channels</h2>
+      <div class="row">
+        <input id="addInput" placeholder="@handle, channel link or video link" autocomplete="off" spellcheck="false">
+        <button type="submit">Add</button>
+      </div>
+      <p id="addMsg" class="msg"></p>
+    </form>
+    <ul id="chanList"></ul>
+    <div class="dlg-foot">
+      <label class="button">Import Takeout CSV…<input type="file" id="importFile" accept=".csv,text/csv" hidden></label>
+      <button id="dlgClose">Done</button>
+    </div>
+  </dialog>
+
+  <template id="cardTpl">
+    <article class="card">
+      <a class="thumb"><img loading="lazy" alt=""><span class="badge"></span></a>
+      <div class="meta">
+        <a class="title"></a>
+        <button class="channel"></button>
+        <span class="sub"></span>
+      </div>
+    </article>
+  </template>
+
+  <script src="feed.js"></script>
+</body>
+</html>

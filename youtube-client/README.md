@@ -22,6 +22,21 @@ npm install
 npm start
 ```
 
+## My Feed
+
+A page that shows the newest uploads from channels you choose, newest first. It doesn't need a YouTube account or an API key.
+
+- **Open it:** use **History → My Feed** (⇧⌘F, or Ctrl+Shift+F). To land on it every time the app starts, turn on **History → Open My Feed at Launch**.
+- **Add channels in any of these ways:**
+  - Click **Channels** and paste an @handle, a channel link, a video link or a channel ID.
+  - While watching a video or a Short, or browsing a channel, choose **History → Add This Channel to Feed** (⇧⌘A).
+  - Import `subscriptions.csv` from [Google Takeout](https://takeout.google.com) (choose YouTube → subscriptions). This copies all your YouTube subscriptions in one go.
+- **NEW badges** mark videos published since you last opened the app. Videos you've watched in the app are dimmed.
+- **Filtering:** you can hide Shorts, show only unwatched videos, or click a channel name to see just that channel.
+- **Refresh:** feeds are cached for 10 minutes. Press **R** or click Refresh to reload them.
+
+It uses YouTube's public RSS feeds, which list each channel's latest 15 uploads.
+
 ## macOS on Apple Silicon
 
 The app is tuned for M-series Macs:

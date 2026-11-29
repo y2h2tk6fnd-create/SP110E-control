@@ -3,6 +3,7 @@ const { app, BrowserWindow, Menu, session, shell, dialog, ipcMain, nativeTheme, 
 const { loadBlocker } = require('./blocker');
 const settings = require('./settings');
 const { chipInfo } = require('./hardware');
+const feed = require('./feed-service');
 
 const isMac = process.platform === 'darwin';
 const HOME = 'https://www.youtube.com/';
@@ -22,6 +23,22 @@ const MAC_CHROME_CSS = `
   ytd-masthead #start > *, ytd-masthead #center, ytd-masthead #end,
   ytd-masthead button, ytd-masthead a, ytd-masthead input { -webkit-app-region: no-drag; }
 `;
+
+// Allowed in the main window: YouTube/Google pages and the built-in Feed page.
+const isInApp = (url) => {
+  try { const u = new URL(url); return url.startsWith(feed.FEED_URL) || ALLOWED_HOSTS.test(u.hostname); }
+  catch { return false; }
+};
+
+feed.registerScheme();
+
+// The adblocker injects uBO scriptlets without handling their errors; one that
+// doesn't apply to a page rejects harmlessly. Keep that out of the logs.
+process.on('unhandledRejection', (err) => {
+  if (String(err && err.message).startsWith('Script failed to execute')) return;
+  console.error(err);
+});
+let feedService;
 
 const chip = chipInfo();
 const ses = () => session.fromPartition('persist:youtube');
@@ -84,6 +101,38 @@ ipcMain.on('get-page-config', (e) => {
 // ---------------------------------------------------------------------------
 function withPage(fn) { return () => win && fn(win.webContents); }
 
+// Finds the channel of whatever is on screen (channel page, video or Short)
+// and adds it to the Feed.
+async function addCurrentChannel(wc) {
+  const url = wc.getURL();
+  let target = null;
+  if (/youtube\.com\/(@|channel\/|c\/|user\/)/.test(url)) {
+    target = url;
+  } else if (/youtube\.com\/(watch|shorts)/.test(url)) {
+    target = await wc.executeJavaScript(`(() => {
+      const pick = (s) => [...document.querySelectorAll(s)].find((a) => a.offsetParent !== null)?.href;
+      return pick('ytd-watch-metadata #owner a[href*="/@"], ytd-watch-metadata #owner a[href*="/channel/"]')
+        || pick('ytd-video-owner-renderer a[href]')
+        || pick('ytd-reel-video-renderer[is-active] a[href*="/@"], ytd-reel-player-overlay-renderer a[href*="/@"]')
+        || null;
+    })()`).catch(() => null) || url;
+  }
+  if (!target) {
+    dialog.showMessageBox(win, { type: 'info', message: 'Open a video or a channel page first, then try again.' });
+    return;
+  }
+  try {
+    const { channel, added } = await feedService.addChannel(target);
+    dialog.showMessageBox(win, {
+      type: 'info',
+      message: added ? `Added ${channel.title} to My Feed.` : `${channel.title} is already in My Feed.`,
+      buttons: ['OK', 'Open My Feed'],
+    }).then(({ response }) => { if (response === 1) wc.loadURL(feed.FEED_URL); });
+  } catch (e) {
+    dialog.showErrorBox('Couldn\'t add channel', e.message);
+  }
+}
+
 function codecItem(value, label) {
   return {
     label, type: 'radio', checked: settings.get('codec') === value,
@@ -115,6 +164,11 @@ function buildMenu() {
     {
       label: 'History',
       submenu: [
+        { label: 'My Feed', accelerator: 'CmdOrCtrl+Shift+F', click: withPage((wc) => wc.loadURL(feed.FEED_URL)) },
+        { label: 'Add This Channel to Feed', accelerator: 'CmdOrCtrl+Shift+A', click: withPage(addCurrentChannel) },
+        { label: 'Open My Feed at Launch', type: 'checkbox', checked: !!settings.get('startOnFeed'),
+          click: (i) => settings.set('startOnFeed', i.checked) },
+        { type: 'separator' },
         { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', click: withPage((wc) => wc.loadURL(HOME)) },
         { label: 'Back', accelerator: 'CmdOrCtrl+[', click: withPage((wc) => wc.navigationHistory.goBack()) },
         { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: withPage((wc) => wc.navigationHistory.goForward()) },
@@ -169,7 +223,9 @@ function buildMenu() {
 // ---------------------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------------------
-function createWindow(url = HOME) {
+const homeUrl = () => (settings.get('startOnFeed') ? feed.FEED_URL : HOME);
+
+function createWindow(url = homeUrl()) {
   const bounds = settings.get('bounds') || { width: 1280, height: 800 };
   win = new BrowserWindow({
     ...bounds,
@@ -194,18 +250,28 @@ function createWindow(url = HOME) {
   win.once('ready-to-show', () => win.show());
 
   wc.setWindowOpenHandler(({ url: target }) => {
-    if (ALLOWED_HOSTS.test(new URL(target).hostname)) wc.loadURL(target);
-    else shell.openExternal(target);
+    if (isInApp(target)) wc.loadURL(target);
+    else if (/^https?:/.test(target)) shell.openExternal(target);
     return { action: 'deny' };
   });
   wc.on('will-navigate', (e, target) => {
-    if (!ALLOWED_HOSTS.test(new URL(target).hostname)) { e.preventDefault(); shell.openExternal(target); }
+    if (!isInApp(target)) { e.preventDefault(); if (/^https?:/.test(target)) shell.openExternal(target); }
   });
+
+  // Videos watched anywhere in the app show as watched in My Feed.
+  const noteWatched = (_e, target) => {
+    const m = target.match(/youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/)([\w-]{11})/);
+    if (m) feedService.markWatched(m[1]);
+  };
+  wc.on('did-navigate', noteWatched);
+  wc.on('did-navigate-in-page', noteWatched);
   wc.on('page-title-updated', (e) => { e.preventDefault(); updateStatus(); });
 
   // macOS title bar integration; removed in full screen, where the traffic lights are hidden.
   let cssKey = null;
-  const addChromeCss = async () => { if (isMac && !win.isFullScreen() && !cssKey) cssKey = await wc.insertCSS(MAC_CHROME_CSS); };
+  const addChromeCss = async () => {
+    if (isMac && !win.isFullScreen() && !cssKey && !wc.getURL().startsWith(feed.FEED_URL)) cssKey = await wc.insertCSS(MAC_CHROME_CSS);
+  };
   const removeChromeCss = () => { if (cssKey) { wc.removeInsertedCSS(cssKey); cssKey = null; } };
   wc.on('dom-ready', () => { cssKey = null; addChromeCss(); });
   win.on('enter-full-screen', removeChromeCss);
@@ -238,7 +304,7 @@ function createWindow(url = HOME) {
 let pendingUrl = process.argv.find((a) => a.startsWith('https://'));
 
 function openUrl(url) {
-  if (!ALLOWED_HOSTS.test(new URL(url).hostname)) return shell.openExternal(url);
+  if (!isInApp(url)) return shell.openExternal(url);
   if (win) { win.webContents.loadURL(url); win.show(); win.focus(); }
   else if (app.isReady()) createWindow(url);
   else pendingUrl = url;
@@ -257,12 +323,13 @@ if (!app.requestSingleInstanceLock()) {
     nativeTheme.themeSource = 'dark';
     ses().setUserAgent(USER_AGENT);
     ses().registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'preload.js') });
+    feedService = feed.setup(ses());
 
     try { await applyBlocker(); }
     catch (e) { console.error('[blocker] disabled, could not load lists:', e.message); }
 
     buildMenu();
-    createWindow(pendingUrl || HOME);
+    createWindow(pendingUrl || homeUrl());
     pendingUrl = null;
   });
 
