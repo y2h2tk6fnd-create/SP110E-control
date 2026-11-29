@@ -5,7 +5,8 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder"
+    "dist": "electron-builder",
+    "dist:mac": "electron-builder --mac --arm64"
   },
   "license": "ISC",
   "dependencies": {
@@ -23,6 +24,30 @@
     "files": [
       "src/**/*"
     ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.video",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "darkModeSupport": true,
+      "minimumSystemVersion": "12.0"
+    },
+    "dmg": {
+      "writeUpdateInfo": false
+    },
     "linux": {
       "target": [
         "AppImage"
@@ -33,10 +58,6 @@
         "nsis"
       ]
     },
-    "mac": {
-      "target": [
-        "dmg"
-      ]
-    }
+    "publish": null
   }
 }

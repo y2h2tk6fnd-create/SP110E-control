@@ -1,16 +1,44 @@
-// Safety net that runs alongside the filter engine. YouTube changes its ad
-// delivery often; if an ad ever slips past the filters, this skips it.
-const { ipcRenderer } = require('electron');
+const { ipcRenderer, webFrame } = require('electron');
 
-let enabled = true;
-ipcRenderer.on('ad-skipper', (_e, on) => { enabled = on; });
+// Settings are fetched synchronously so the codec patch is in place before
+// any of YouTube's own scripts run.
+const config = ipcRenderer.sendSync('get-page-config');
+
+// --- Codec preference -------------------------------------------------------
+// YouTube picks a codec by asking MediaSource.isTypeSupported(). Saying "no" to
+// the codecs the chip can't decode in hardware keeps playback on the media
+// engine instead of the CPU, which saves a lot of battery and heat.
+if (config.blockedCodecs.length) {
+  webFrame.executeJavaScript(`(() => {
+    const blocked = ${JSON.stringify(config.blockedCodecs)};
+    const isBlocked = (t) => typeof t === 'string' && blocked.some((c) => t.toLowerCase().includes(c));
+    if (window.MediaSource) {
+      const orig = MediaSource.isTypeSupported.bind(MediaSource);
+      MediaSource.isTypeSupported = (t) => !isBlocked(t) && orig(t);
+    }
+    const canPlay = HTMLMediaElement.prototype.canPlayType;
+    HTMLMediaElement.prototype.canPlayType = function (t) { return isBlocked(t) ? '' : canPlay.call(this, t); };
+    if (navigator.mediaCapabilities) {
+      const decodingInfo = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
+      navigator.mediaCapabilities.decodingInfo = (cfg) =>
+        cfg && cfg.video && isBlocked(cfg.video.contentType)
+          ? Promise.resolve({ supported: false, smooth: false, powerEfficient: false })
+          : decodingInfo(cfg);
+    }
+  })();`);
+}
+
+// --- Ad auto-skipper ----------------------------------------------------------
+// Safety net alongside the filter engine: if an ad ever slips past the
+// filters, this skips it.
+let skipperOn = config.adSkipper;
+ipcRenderer.on('ad-skipper', (_e, on) => { skipperOn = on; });
 
 function tick() {
-  if (!enabled) return;
+  if (!skipperOn) return;
   const player = document.querySelector('#movie_player');
   if (!player) return;
-  const adShowing = player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting');
-  if (adShowing) {
+  if (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')) {
     const video = player.querySelector('video');
     if (video && Number.isFinite(video.duration) && video.duration > 0) {
       video.muted = true;
@@ -23,8 +51,16 @@ function tick() {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  new MutationObserver(tick).observe(document.documentElement, {
-    subtree: true, attributes: true, attributeFilter: ['class'],
-  });
-  setInterval(tick, 500);
+  // Only watch the player, and only its class changes, to keep idle CPU near zero.
+  let observed = false;
+  const attach = () => {
+    const player = document.querySelector('#movie_player');
+    if (player && !observed) {
+      observed = true;
+      new MutationObserver(tick).observe(player, { attributes: true, attributeFilter: ['class'] });
+    }
+  };
+  // The skip button appears a few seconds into an ad without a class change, so
+  // also poll lightly, but only while the page is visible.
+  setInterval(() => { if (!document.hidden) { attach(); tick(); } }, 1000);
 });

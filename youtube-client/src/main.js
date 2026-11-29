@@ -1,110 +1,273 @@
 const path = require('path');
-const { app, BrowserWindow, Menu, session, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, session, shell, dialog, ipcMain, nativeTheme, powerSaveBlocker } = require('electron');
 const { loadBlocker } = require('./blocker');
+const settings = require('./settings');
+const { chipInfo } = require('./hardware');
 
+const isMac = process.platform === 'darwin';
 const HOME = 'https://www.youtube.com/';
 const ALLOWED_HOSTS = /(^|\.)(youtube\.com|youtu\.be|google\.com|googlevideo\.com|ytimg\.com|ggpht\.com|gstatic\.com|youtube-nocookie\.com)$/;
 // A regular Chrome UA – Google blocks sign-in from UAs that say "Electron".
 const USER_AGENT = `Mozilla/5.0 (${
-  process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10_15_7'
+  isMac ? 'Macintosh; Intel Mac OS X 10_15_7'
   : process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64'
   : 'X11; Linux x86_64'
 }) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
 
+// On macOS the window uses an inset title bar: the traffic lights sit on top of
+// YouTube's own header, which is shifted right and made draggable.
+const MAC_CHROME_CSS = `
+  ytd-masthead #start { padding-left: 72px !important; }
+  #masthead-container, ytd-masthead #container { -webkit-app-region: drag; }
+  ytd-masthead #start > *, ytd-masthead #center, ytd-masthead #end,
+  ytd-masthead button, ytd-masthead a, ytd-masthead input { -webkit-app-region: no-drag; }
+`;
+
+const chip = chipInfo();
+const ses = () => session.fromPartition('persist:youtube');
 let win;
 let blocker;
 let blockedCount = 0;
-let adBlockOn = true;
-let skipperOn = true;
-const ses = () => session.fromPartition('persist:youtube');
+let audioBlockerId = null;
 
-function updateTitle() {
-  if (!win) return;
-  const page = win.webContents.getTitle() || 'YouTube';
-  win.setTitle(`${page} — ${adBlockOn ? `🛡 ${blockedCount} blocked` : 'blocking off'}`);
-}
-
+// ---------------------------------------------------------------------------
+// Ad blocking
+// ---------------------------------------------------------------------------
 async function applyBlocker({ refresh = false } = {}) {
   if (blocker && blocker.isBlockingEnabled(ses())) blocker.disableBlockingInSession(ses());
   blocker = await loadBlocker({ forceRefresh: refresh });
-  blocker.on('request-blocked', () => { blockedCount++; updateTitle(); });
-  if (adBlockOn) blocker.enableBlockingInSession(ses());
+  blocker.on('request-blocked', () => { blockedCount++; scheduleStatusUpdate(); });
+  if (settings.get('adBlock')) blocker.enableBlockingInSession(ses());
 }
 
 function setAdBlock(on) {
-  adBlockOn = on;
-  if (!blocker) return;
-  const active = blocker.isBlockingEnabled(ses());
-  if (on && !active) blocker.enableBlockingInSession(ses());
-  if (!on && active) blocker.disableBlockingInSession(ses());
-  win.webContents.reload();
-  updateTitle();
+  settings.set('adBlock', on);
+  if (blocker) {
+    const active = blocker.isBlockingEnabled(ses());
+    if (on && !active) blocker.enableBlockingInSession(ses());
+    if (!on && active) blocker.disableBlockingInSession(ses());
+  }
+  win?.webContents.reload();
+  updateStatus();
+}
+
+// The blocked count is shown in the window title (Windows/Linux) or in the
+// Blocker menu (macOS, where the title bar is hidden). Updates are batched so
+// a burst of blocked requests doesn't rebuild the menu hundreds of times.
+let statusTimer = null;
+function scheduleStatusUpdate() {
+  if (!statusTimer) statusTimer = setTimeout(() => { statusTimer = null; updateStatus(); }, 1000);
+}
+function updateStatus() {
+  if (isMac) { buildMenu(); return; }
+  if (!win) return;
+  const page = win.webContents.getTitle() || 'YouTube';
+  win.setTitle(`${page} — ${settings.get('adBlock') ? `🛡 ${blockedCount} blocked` : 'blocking off'}`);
+}
+
+// ---------------------------------------------------------------------------
+// Codec policy (see preload.js)
+// ---------------------------------------------------------------------------
+function blockedCodecs() {
+  switch (settings.get('codec')) {
+    case 'h264': return ['av01', 'vp9', 'vp09', 'vp8'];
+    case 'any': return [];
+    default: return chip.hwAv1 ? [] : ['av01'];
+  }
+}
+ipcMain.on('get-page-config', (e) => {
+  e.returnValue = { blockedCodecs: blockedCodecs(), adSkipper: settings.get('adSkipper') };
+});
+
+// ---------------------------------------------------------------------------
+// Menu
+// ---------------------------------------------------------------------------
+function withPage(fn) { return () => win && fn(win.webContents); }
+
+function codecItem(value, label) {
+  return {
+    label, type: 'radio', checked: settings.get('codec') === value,
+    click: () => { settings.set('codec', value); win?.webContents.reload(); },
+  };
 }
 
 function buildMenu() {
-  const nav = (fn) => () => win && fn(win.webContents);
+  const autoLabel = chip.hwAv1
+    ? 'Automatic (AV1 allowed: this chip decodes it in hardware)'
+    : 'Automatic (no AV1: this chip can\'t decode it in hardware)';
+
   const template = [
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    ...(isMac ? [{ role: 'appMenu' }] : []),
+    ...(isMac ? [] : [{ label: 'File', submenu: [{ role: 'quit' }] }]),
+    { role: 'editMenu' },
     {
-      label: 'Navigate',
+      label: 'View',
       submenu: [
-        { label: 'Home', accelerator: 'Alt+Home', click: nav((wc) => wc.loadURL(HOME)) },
-        { label: 'Back', accelerator: 'Alt+Left', click: nav((wc) => wc.navigationHistory.goBack()) },
-        { label: 'Forward', accelerator: 'Alt+Right', click: nav((wc) => wc.navigationHistory.goForward()) },
-        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: nav((wc) => wc.reload()) },
+        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: withPage((wc) => wc.reload()) },
+        { role: 'forceReload' },
+        { role: 'toggleDevTools' },
         { type: 'separator' },
-        { label: 'Open current page in browser', click: nav((wc) => shell.openExternal(wc.getURL())) },
+        { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
         { type: 'separator' },
-        { role: 'quit' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: 'History',
+      submenu: [
+        { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', click: withPage((wc) => wc.loadURL(HOME)) },
+        { label: 'Back', accelerator: 'CmdOrCtrl+[', click: withPage((wc) => wc.navigationHistory.goBack()) },
+        { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: withPage((wc) => wc.navigationHistory.goForward()) },
+        { type: 'separator' },
+        { label: 'Search…', accelerator: 'CmdOrCtrl+L', click: withPage((wc) =>
+            wc.executeJavaScript(`document.querySelector('input[name="search_query"]')?.focus()`)) },
+        { label: 'Copy Video Link', accelerator: 'CmdOrCtrl+Shift+C', click: withPage((wc) =>
+            require('electron').clipboard.writeText(wc.getURL())) },
+        { label: 'Open in Default Browser', click: withPage((wc) => shell.openExternal(wc.getURL())) },
+      ],
+    },
+    {
+      label: 'Playback',
+      submenu: [
+        { label: 'Picture in Picture', accelerator: 'CmdOrCtrl+Shift+P', click: withPage((wc) =>
+            wc.executeJavaScript(`(() => {
+              const v = document.querySelector('#movie_player video');
+              if (!v) return;
+              document.pictureInPictureElement ? document.exitPictureInPicture() : v.requestPictureInPicture();
+            })()`, true)) },
+        { type: 'separator' },
+        { label: 'Video Codec', submenu: [
+            codecItem('auto', autoLabel),
+            codecItem('h264', 'H.264 only (lowest battery use, max 1080p)'),
+            codecItem('any', 'Any (let YouTube choose)'),
+          ] },
       ],
     },
     {
       label: 'Blocker',
       submenu: [
-        { label: 'Ad & tracker blocking', type: 'checkbox', checked: adBlockOn, click: (i) => setAdBlock(i.checked) },
-        { label: 'Auto-skip ads that slip through', type: 'checkbox', checked: skipperOn,
-          click: (i) => { skipperOn = i.checked; win.webContents.send('ad-skipper', skipperOn); } },
+        { label: settings.get('adBlock') ? `${blockedCount.toLocaleString()} requests blocked` : 'Blocking is off', enabled: false },
         { type: 'separator' },
-        { label: 'Update filter lists now', click: async () => {
-            try { await applyBlocker({ refresh: true }); win.webContents.reload();
+        { label: 'Block Ads & Trackers', type: 'checkbox', checked: settings.get('adBlock'), click: (i) => setAdBlock(i.checked) },
+        { label: 'Auto-Skip Ads That Slip Through', type: 'checkbox', checked: settings.get('adSkipper'),
+          click: (i) => { settings.set('adSkipper', i.checked); win?.webContents.send('ad-skipper', i.checked); } },
+        { type: 'separator' },
+        { label: 'Update Filter Lists Now', click: async () => {
+            try {
+              await applyBlocker({ refresh: true });
+              win?.webContents.reload();
               dialog.showMessageBox(win, { message: 'Filter lists updated.' });
             } catch (e) { dialog.showErrorBox('Update failed', e.message); }
           } },
       ],
     },
-    { role: 'viewMenu' },
     { role: 'windowMenu' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-async function createWindow() {
-  ses().setUserAgent(USER_AGENT);
-  ses().registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'preload.js') });
-
-  try { await applyBlocker(); }
-  catch (e) { console.error('[blocker] disabled, could not load lists:', e.message); }
-
+// ---------------------------------------------------------------------------
+// Window
+// ---------------------------------------------------------------------------
+function createWindow(url = HOME) {
+  const bounds = settings.get('bounds') || { width: 1280, height: 800 };
   win = new BrowserWindow({
-    width: 1280, height: 800, backgroundColor: '#0f0f0f', autoHideMenuBar: false,
-    webPreferences: { partition: 'persist:youtube', contextIsolation: true, sandbox: false },
+    ...bounds,
+    minWidth: 480, minHeight: 320,
+    show: false,
+    backgroundColor: '#0f0f0f',
+    ...(isMac ? {
+      titleBarStyle: 'hiddenInset',
+      trafficLightPosition: { x: 16, y: 18 },
+    } : {}),
+    webPreferences: {
+      partition: 'persist:youtube',
+      contextIsolation: true,
+      sandbox: false,
+      spellcheck: false,
+      // Keep playing smoothly when the window is behind others or on another Space.
+      backgroundThrottling: false,
+    },
   });
 
   const wc = win.webContents;
-  wc.setWindowOpenHandler(({ url }) => {
-    if (ALLOWED_HOSTS.test(new URL(url).hostname)) { wc.loadURL(url); }
-    else { shell.openExternal(url); }
+  win.once('ready-to-show', () => win.show());
+
+  wc.setWindowOpenHandler(({ url: target }) => {
+    if (ALLOWED_HOSTS.test(new URL(target).hostname)) wc.loadURL(target);
+    else shell.openExternal(target);
     return { action: 'deny' };
   });
-  wc.on('will-navigate', (e, url) => {
-    if (!ALLOWED_HOSTS.test(new URL(url).hostname)) { e.preventDefault(); shell.openExternal(url); }
+  wc.on('will-navigate', (e, target) => {
+    if (!ALLOWED_HOSTS.test(new URL(target).hostname)) { e.preventDefault(); shell.openExternal(target); }
   });
-  wc.on('page-title-updated', (e) => { e.preventDefault(); updateTitle(); });
-  wc.on('did-finish-load', () => wc.send('ad-skipper', skipperOn));
+  wc.on('page-title-updated', (e) => { e.preventDefault(); updateStatus(); });
 
-  buildMenu();
-  win.loadURL(process.argv.find((a) => a.startsWith('https://')) || HOME);
+  // macOS title bar integration; removed in full screen, where the traffic lights are hidden.
+  let cssKey = null;
+  const addChromeCss = async () => { if (isMac && !win.isFullScreen() && !cssKey) cssKey = await wc.insertCSS(MAC_CHROME_CSS); };
+  const removeChromeCss = () => { if (cssKey) { wc.removeInsertedCSS(cssKey); cssKey = null; } };
+  wc.on('dom-ready', () => { cssKey = null; addChromeCss(); });
+  win.on('enter-full-screen', removeChromeCss);
+  win.on('leave-full-screen', addChromeCss);
+
+  // Trackpad swipe (System Settings › Trackpad › "Swipe between pages") for back/forward.
+  win.on('swipe', (_e, dir) => {
+    if (dir === 'right') wc.navigationHistory.goBack();
+    if (dir === 'left') wc.navigationHistory.goForward();
+  });
+
+  // Stop the Mac from sleeping only while sound is actually playing.
+  wc.on('audio-state-changed', ({ audible }) => {
+    if (audible && audioBlockerId === null) audioBlockerId = powerSaveBlocker.start('prevent-display-sleep');
+    if (!audible && audioBlockerId !== null) { powerSaveBlocker.stop(audioBlockerId); audioBlockerId = null; }
+  });
+
+  win.on('close', () => settings.set('bounds', win.getBounds()));
+  win.on('closed', () => {
+    if (audioBlockerId !== null) { powerSaveBlocker.stop(audioBlockerId); audioBlockerId = null; }
+    win = null;
+  });
+
+  wc.loadURL(url);
 }
 
-app.whenReady().then(createWindow);
-app.on('window-all-closed', () => app.quit());
+// ---------------------------------------------------------------------------
+// App lifecycle
+// ---------------------------------------------------------------------------
+let pendingUrl = process.argv.find((a) => a.startsWith('https://'));
+
+function openUrl(url) {
+  if (!ALLOWED_HOSTS.test(new URL(url).hostname)) return shell.openExternal(url);
+  if (win) { win.webContents.loadURL(url); win.show(); win.focus(); }
+  else if (app.isReady()) createWindow(url);
+  else pendingUrl = url;
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', (_e, argv) => {
+    const url = argv.find((a) => a.startsWith('https://'));
+    if (url) openUrl(url);
+    else if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+  });
+
+  app.whenReady().then(async () => {
+    nativeTheme.themeSource = 'dark';
+    ses().setUserAgent(USER_AGENT);
+    ses().registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'preload.js') });
+
+    try { await applyBlocker(); }
+    catch (e) { console.error('[blocker] disabled, could not load lists:', e.message); }
+
+    buildMenu();
+    createWindow(pendingUrl || HOME);
+    pendingUrl = null;
+  });
+
+  // macOS convention: closing the window keeps the app in the Dock; clicking
+  // the Dock icon opens a new window.
+  app.on('window-all-closed', () => { if (!isMac) app.quit(); });
+  app.on('activate', () => { if (!win && app.isReady()) createWindow(); });
+}
