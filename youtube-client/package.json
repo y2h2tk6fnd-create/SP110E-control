@@ -1,0 +1,42 @@
+{
+  "name": "yt-client",
+  "version": "1.0.0",
+  "description": "Desktop YouTube client with uBlock Origin filter lists built in",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "YT Client",
+  "private": true,
+  "build": {
+    "appId": "local.ytclient",
+    "productName": "YT Client",
+    "files": [
+      "src/**/*"
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ]
+    }
+  }
+}
