@@ -247,6 +247,9 @@ function createWindow(url = homeUrl()) {
   });
 
   const wc = win.webContents;
+  // The adblocker queues one executeJavaScript per uBO scriptlet while a page
+  // loads, and YouTube gets well over 10 — each waits on 'did-stop-loading'.
+  wc.setMaxListeners(100);
   win.once('ready-to-show', () => win.show());
 
   wc.setWindowOpenHandler(({ url: target }) => {
