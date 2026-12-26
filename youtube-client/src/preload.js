@@ -26,9 +26,27 @@ const config = ipcRenderer.sendSync('get-page-config');
 // for <html>: a MutationObserver callback runs as a microtask, which the parser
 // always drains before it runs the page's first script.
 const scriptlets = ipcRenderer.sendSync('blocker:scriptlets', location.href);
+// The engine decodes each scriptlet argument with decodeURIComponent, which
+// throws on a literal '%' in a rule. Fall back to the raw argument instead.
+const safeArgs = (script) => script.replace(
+  '.map((a) => decodeURIComponent(a))',
+  '.map((a) => { try { return decodeURIComponent(a); } catch (e) { return a; } })');
+
+// Run them the way uBO does: together, sharing one `scriptletGlobals`, so the
+// first scriptlet captures pristine native functions (JSON.stringify, fetch…)
+// and the rest reuse them instead of wrapping each other's wrappers. Each gets
+// its own function scope, because several bundle the same helper classes
+// (e.g. JSONPath) that would otherwise clash, and its own try/catch, so one
+// failing scriptlet can't stop the rest.
 function runScriptlets() {
-  // Each runs separately so one failing scriptlet can't stop the rest.
-  for (const script of scriptlets) webFrame.executeJavaScript(script).catch(() => {});
+  const wrap = (script) => `try { (function (scriptletGlobals) {\n${safeArgs(script)}\n})(__ytcGlobals); } catch (e) {}`;
+  const combined = `(() => { const __ytcGlobals = {};\n${scriptlets.map(wrap).join('\n')}\n})();`;
+  webFrame.executeJavaScript(combined).catch(() => {
+    // A syntax error in one scriptlet rejects the whole batch: run them one by one.
+    for (const script of scriptlets) {
+      webFrame.executeJavaScript(`(function (scriptletGlobals) {\n${safeArgs(script)}\n})({});`).catch(() => {});
+    }
+  });
 }
 if (scriptlets.length) {
   if (document.documentElement) {
