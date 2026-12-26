@@ -53,6 +53,15 @@ let audioBlockerId = null;
 async function applyBlocker({ refresh = false } = {}) {
   if (blocker && blocker.isBlockingEnabled(ses())) blocker.disableBlockingInSession(ses());
   blocker = await loadBlocker({ forceRefresh: refresh });
+  // The library injects uBO scriptlets through an async round trip, which lands
+  // after YouTube's inline scripts have already handed the player its ad data.
+  // preload.js injects them synchronously instead (see 'blocker:scriptlets'),
+  // so drop them from the library's own, late injection to avoid running twice.
+  const getCosmeticsFilters = blocker.getCosmeticsFilters.bind(blocker);
+  blocker.getCosmeticsFilters = (opts) => {
+    const result = getCosmeticsFilters(opts);
+    return opts && opts.callerContext ? { ...result, scripts: [] } : result;
+  };
   blocker.on('request-blocked', () => { blockedCount++; scheduleStatusUpdate(); });
   if (settings.get('adBlock')) blocker.enableBlockingInSession(ses());
 }
@@ -92,6 +101,27 @@ function blockedCodecs() {
     default: return chip.hwAv1 ? [] : ['av01'];
   }
 }
+// Called synchronously by preload.js at document start, before any page script.
+ipcMain.on('blocker:scriptlets', (e, url) => {
+  // Note: assigning e.returnValue sends the reply, so it is assigned exactly once.
+  let scripts = [];
+  if (blocker && settings.get('adBlock') && typeof url === 'string' && /^https?:/.test(url)) {
+    try {
+      const { hostname } = new URL(url);
+      const domain = hostname.split('.').slice(-2).join('.');
+      const result = blocker.getCosmeticsFilters({
+        url, hostname, domain,
+        getBaseRules: false, getInjectionRules: true, getExtendedRules: false,
+        getRulesFromHostname: true, getRulesFromDOM: false,
+      });
+      if (result.active !== false) scripts = result.scripts;
+    } catch (err) {
+      console.error('[blocker] scriptlets:', err.message);
+    }
+  }
+  e.returnValue = scripts;
+});
+
 ipcMain.on('get-page-config', (e) => {
   e.returnValue = { blockedCodecs: blockedCodecs(), adSkipper: settings.get('adSkipper') };
 });

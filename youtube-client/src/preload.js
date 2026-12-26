@@ -17,6 +17,15 @@ if (location.protocol === 'ytc:') {
 // any of YouTube's own scripts run.
 const config = ipcRenderer.sendSync('get-page-config');
 
+// --- uBlock Origin scriptlets ------------------------------------------------
+// Run before any of the page's own scripts. YouTube puts the ad schedule in an
+// inline script at the top of the page, so uBO's rules that strip it only work
+// if they are already in place when that script runs. Each runs separately so
+// one failing scriptlet can't stop the rest.
+for (const script of ipcRenderer.sendSync('blocker:scriptlets', location.href)) {
+  webFrame.executeJavaScript(script).catch(() => {});
+}
+
 // --- Codec preference -------------------------------------------------------
 // YouTube picks a codec by asking MediaSource.isTypeSupported(). Saying "no" to
 // the codecs the chip can't decode in hardware keeps playback on the media
