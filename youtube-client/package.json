@@ -6,7 +6,8 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder",
-    "dist:mac": "electron-builder --mac --arm64"
+    "dist:mac": "electron-builder --mac --arm64",
+    "debug": "YTC_DEBUG=1 electron ."
   },
   "license": "ISC",
   "dependencies": {

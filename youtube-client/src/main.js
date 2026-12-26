@@ -282,6 +282,17 @@ function createWindow(url = homeUrl()) {
   wc.setMaxListeners(100);
   win.once('ready-to-show', () => win.show());
 
+  // `npm run debug`: print the page's errors and warnings in Terminal.
+  if (process.env.YTC_DEBUG) {
+    wc.on('console-message', (e) => {
+      if (e.level !== 'error' && e.level !== 'warning') return;
+      const where = e.sourceId ? ` (${e.sourceId.split('?')[0].slice(-60)}:${e.lineNumber})` : '';
+      console.log(`[page ${e.level}] ${String(e.message).slice(0, 300)}${where}`);
+    });
+    wc.on('render-process-gone', (_e, d) => console.log('[page crashed]', d.reason));
+    wc.on('did-fail-load', (_e, code, desc, url) => console.log('[load failed]', code, desc, url));
+  }
+
   wc.setWindowOpenHandler(({ url: target }) => {
     if (isInApp(target)) wc.loadURL(target);
     else if (/^https?:/.test(target)) shell.openExternal(target);

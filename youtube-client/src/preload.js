@@ -18,12 +18,29 @@ if (location.protocol === 'ytc:') {
 const config = ipcRenderer.sendSync('get-page-config');
 
 // --- uBlock Origin scriptlets ------------------------------------------------
-// Run before any of the page's own scripts. YouTube puts the ad schedule in an
-// inline script at the top of the page, so uBO's rules that strip it only work
-// if they are already in place when that script runs. Each runs separately so
-// one failing scriptlet can't stop the rest.
-for (const script of ipcRenderer.sendSync('blocker:scriptlets', location.href)) {
-  webFrame.executeJavaScript(script).catch(() => {});
+// Must run before any of the page's own scripts: YouTube puts the ad schedule
+// in an inline script at the top of the page, and uBO's rules that strip it
+// only work if they are already in place when that script runs.
+// But preload runs before <html> exists, and uBO's scriptlets expect it (in a
+// browser, uBO injects them at document_start, once <html> is there). So wait
+// for <html>: a MutationObserver callback runs as a microtask, which the parser
+// always drains before it runs the page's first script.
+const scriptlets = ipcRenderer.sendSync('blocker:scriptlets', location.href);
+function runScriptlets() {
+  // Each runs separately so one failing scriptlet can't stop the rest.
+  for (const script of scriptlets) webFrame.executeJavaScript(script).catch(() => {});
+}
+if (scriptlets.length) {
+  if (document.documentElement) {
+    runScriptlets();
+  } else {
+    const mo = new MutationObserver(() => {
+      if (!document.documentElement) return;
+      mo.disconnect();
+      runScriptlets();
+    });
+    mo.observe(document, { childList: true });
+  }
 }
 
 // --- Codec preference -------------------------------------------------------
