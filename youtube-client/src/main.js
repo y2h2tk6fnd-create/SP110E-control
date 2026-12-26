@@ -134,21 +134,6 @@ ipcMain.on('blocker:scriptlets', (e, url) => {
   e.returnValue = scripts;
 });
 
-// On-page buttons (preload.js), only from YouTube pages.
-const fromYouTube = (e) => {
-  try { return /(^|\.)youtube\.com$/.test(new URL(e.senderFrame.url).hostname); } catch { return false; }
-};
-ipcMain.on('feed:open', (e) => { if (fromYouTube(e)) e.sender.loadURL(feed.FEED_URL); });
-ipcMain.handle('feed:add-from-page', async (e, href) => {
-  if (!fromYouTube(e)) return { error: 'forbidden' };
-  try {
-    const { channel, added } = await feedService.addChannel(href);
-    return { added, title: channel.title };
-  } catch (err) {
-    return { error: err.message };
-  }
-});
-
 ipcMain.on('get-page-config', (e) => {
   e.returnValue = { blockedCodecs: blockedCodecs(), adSkipper: settings.get('adSkipper'), debug: !!process.env.YTC_DEBUG };
 });
@@ -157,6 +142,10 @@ ipcMain.on('get-page-config', (e) => {
 // Menu
 // ---------------------------------------------------------------------------
 function withPage(fn) { return () => win && fn(win.webContents); }
+
+function toggleFeed(wc) {
+  wc.loadURL(wc.getURL().startsWith(feed.FEED_URL) ? HOME : feed.FEED_URL);
+}
 
 // Finds the channel of whatever is on screen (channel page, video or Short)
 // and adds it to the Feed.
@@ -221,7 +210,9 @@ function buildMenu() {
     {
       label: 'History',
       submenu: [
-        { label: 'My Feed', accelerator: 'CmdOrCtrl+Shift+F', click: withPage((wc) => wc.loadURL(feed.FEED_URL)) },
+        // Handled in 'before-input-event' so it works whatever has focus;
+        // registerAccelerator: false just shows the shortcut in the menu.
+        { label: 'Switch Home / My Feed', accelerator: 'Ctrl+E', registerAccelerator: false, click: withPage(toggleFeed) },
         { label: 'Add This Channel to Feed', accelerator: 'CmdOrCtrl+Shift+A', click: withPage(addCurrentChannel) },
         { label: 'Open My Feed at Launch', type: 'checkbox', checked: !!settings.get('startOnFeed'),
           click: (i) => settings.set('startOnFeed', i.checked) },
@@ -308,6 +299,15 @@ function createWindow(url = homeUrl()) {
   // loads, and YouTube gets well over 10 — each waits on 'did-stop-loading'.
   wc.setMaxListeners(100);
   win.once('ready-to-show', () => win.show());
+
+  // Control+E (the Control key on a Mac too): switch between YouTube's home
+  // page and My Feed.
+  wc.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && input.control && !input.meta && !input.alt && !input.shift && input.key.toLowerCase() === 'e') {
+      e.preventDefault();
+      toggleFeed(wc);
+    }
+  });
 
   // `npm run debug`: print the page's errors and warnings in Terminal.
   if (process.env.YTC_DEBUG) {
