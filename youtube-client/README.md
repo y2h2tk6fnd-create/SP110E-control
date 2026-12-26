@@ -22,11 +22,20 @@ npm install
 npm start
 ```
 
+## Layout
+
+- **My Feed is home.** The app opens to your feed, and YouTube's home page (on startup, or from its logo) is replaced by it. To turn this off, untick **History → Use My Feed as Home**. YouTube's real home page is still under **History → YouTube Home Page**.
+- **Search** with the bar at the top of the feed, or press **/**. Results show on the app's own page, with **Add to My Feed** buttons for channels. Searches from YouTube's own search bar land there too.
+- **Video pages** keep YouTube's player. Comments move to the right-hand column and scroll on their own, and recommendations sit below the player as a grid. In a narrow window, YouTube's single-column layout is left as it is.
+- **⌘E** (Ctrl+E on Windows/Linux) goes to My Feed, and from My Feed back to the video you were on.
+
+Search uses YouTube's internal web API. It's undocumented, so a YouTube change can break search without affecting playback or the feed.
+
 ## My Feed
 
 A page that shows the newest uploads from channels you choose, newest first. It doesn't need a YouTube account or an API key.
 
-- **Open it:** press **⌘E** (Ctrl+E on Windows/Linux) to switch between YouTube's home page and My Feed. It's also under **History → Switch Home / My Feed**. To land on it every time the app starts, turn on **History → Open My Feed at Launch**.
+- **Open it:** it's the app's home page. From anywhere else, press **⌘E**.
 - **Add channels in any of these ways:**
   - Click **Channels** and paste an @handle, a channel link, a video link or a channel ID.
   - While watching a video or a Short, or browsing a channel, choose **History → Add This Channel to Feed** (⇧⌘A).

@@ -10,6 +10,8 @@ const DEFAULTS = {
   // 'any'   – let YouTube pick (may be AV1 decoded in software)
   codec: 'auto',
   bounds: null,
+  // Show My Feed wherever YouTube would show its home page.
+  feedAsHome: true,
 };
 
 const file = () => path.join(app.getPath('userData'), 'settings.json');

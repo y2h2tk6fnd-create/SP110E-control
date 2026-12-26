@@ -10,6 +10,7 @@ if (location.protocol === 'ytc:') {
     import: (list) => ipcRenderer.invoke('feed:import', list),
     watched: (videoId) => ipcRenderer.invoke('feed:watched', videoId),
     prefs: (prefs) => ipcRenderer.invoke('feed:prefs', prefs),
+    search: (req) => ipcRenderer.invoke('feed:search', req),
   });
 }
 
@@ -172,3 +173,62 @@ window.addEventListener('DOMContentLoaded', () => {
     }).observe(document.documentElement, { childList: true, subtree: true });
   }
 });
+
+// --- Video page layout -----------------------------------------------------------
+// Comments in the right-hand column (scrolling on their own), recommendations
+// below the player as a grid. Only in YouTube's two-column layout; in a narrow
+// window YouTube's own single-column layout is left alone.
+if (location.hostname.endsWith('youtube.com') && window.top === window) {
+  const WATCH_CSS = `
+    ytd-watch-flexy[ytc-layout][is-two-columns_] #secondary {
+      position: sticky;
+      top: var(--ytd-masthead-height, 56px);
+      align-self: flex-start;
+      max-height: calc(100vh - var(--ytd-masthead-height, 56px));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+    ytd-watch-flexy[ytc-layout][is-two-columns_] #secondary #comments { margin-top: 0; padding-right: 8px; }
+    ytd-watch-flexy[ytc-layout] #below > #related { margin-top: 24px; }
+    ytd-watch-flexy[ytc-layout] #below > #related ytd-item-section-renderer > #contents,
+    ytd-watch-flexy[ytc-layout] #below > #related #items.ytd-watch-next-secondary-results-renderer {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 4px 16px;
+    }
+    ytd-watch-flexy[ytc-layout] #below > #related :is(yt-related-chip-cloud-renderer, ytd-continuation-item-renderer, ytd-item-section-renderer) {
+      grid-column: 1 / -1;
+    }
+  `;
+
+  function arrangeWatch() {
+    if (!location.pathname.startsWith('/watch')) return;
+    const flexy = document.querySelector('ytd-watch-flexy');
+    if (!flexy) return;
+    const comments = flexy.querySelector('#comments');
+    const related = flexy.querySelector('#related');
+    const secondary = flexy.querySelector('#secondary-inner') || flexy.querySelector('#secondary');
+    const below = flexy.querySelector('#below');
+    if (!comments || !related || !secondary || !below) return;
+    flexy.setAttribute('ytc-layout', '');
+    if (flexy.hasAttribute('is-two-columns_')) {
+      if (comments.parentElement !== secondary) secondary.appendChild(comments);
+      if (related.parentElement !== below) below.appendChild(related);
+    } else if (comments.parentElement !== below) {
+      // Single column: the right-hand column is hidden, so comments go back
+      // under the video, above the recommendations YouTube put there.
+      below.insertBefore(comments, related.parentElement === below ? related : null);
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    const style = document.createElement('style');
+    style.textContent = WATCH_CSS;
+    document.head.appendChild(style);
+    arrangeWatch();
+    // YouTube rebuilds and moves these sections as you browse and resize.
+    setInterval(() => { if (!document.hidden) arrangeWatch(); }, 750);
+    document.addEventListener('yt-navigate-finish', () => setTimeout(arrangeWatch, 100));
+  });
+}

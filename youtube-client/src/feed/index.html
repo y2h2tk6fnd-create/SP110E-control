@@ -7,19 +7,36 @@
 </head>
 <body>
   <header id="bar">
-    <h1>My Feed</h1>
-    <div class="controls">
-      <label class="toggle"><input type="checkbox" id="hideShorts"> Hide Shorts</label>
-      <label class="toggle"><input type="checkbox" id="unwatchedOnly"> Unwatched only</label>
+    <a id="home" href="#" title="My Feed">My Feed</a>
+    <form id="searchForm" role="search">
+      <input id="q" type="search" placeholder="Search YouTube" autocomplete="off" spellcheck="false" aria-label="Search YouTube">
+      <button type="submit" aria-label="Search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+      </button>
+    </form>
+    <div class="controls" id="feedControls">
       <button id="refresh" title="Refresh (R)">Refresh</button>
       <button id="manage">Channels</button>
-      <a class="button" href="https://www.youtube.com/">YouTube</a>
     </div>
   </header>
 
-  <nav id="chips" aria-label="Filter by channel"></nav>
-  <p id="status" role="status"></p>
-  <main id="grid"></main>
+  <section id="feedView">
+    <div id="filters">
+      <label class="toggle"><input type="checkbox" id="hideShorts"> Hide Shorts</label>
+      <label class="toggle"><input type="checkbox" id="unwatchedOnly"> Unwatched only</label>
+    </div>
+    <nav id="chips" aria-label="Filter by channel"></nav>
+    <p id="status" role="status"></p>
+    <main id="grid" class="grid"></main>
+  </section>
+
+  <section id="searchView" hidden>
+    <h2 id="searchTitle"></h2>
+    <p id="searchStatus" role="status"></p>
+    <div id="channelResults"></div>
+    <div id="searchGrid" class="grid"></div>
+    <div class="more"><button id="moreResults" hidden>More results</button></div>
+  </section>
 
   <section id="empty" hidden>
     <h2>No channels yet</h2>
@@ -31,6 +48,14 @@
     </ul>
     <button id="emptyManage">Add channels</button>
   </section>
+
+  <template id="chanTpl">
+    <div class="chan">
+      <img alt="" loading="lazy">
+      <div class="chan-meta"><a class="chan-title"></a><span class="sub"></span></div>
+      <button class="chan-add">Add to My Feed</button>
+    </div>
+  </template>
 
   <dialog id="dlg">
     <form id="addForm">
@@ -50,7 +75,7 @@
 
   <template id="cardTpl">
     <article class="card">
-      <a class="thumb"><img loading="lazy" alt=""><span class="badge"></span></a>
+      <a class="thumb"><img loading="lazy" alt=""><span class="badge"></span><span class="duration"></span></a>
       <div class="meta">
         <a class="title"></a>
         <button class="channel"></button>

@@ -78,6 +78,7 @@ function visibleVideos() {
 }
 
 function render() {
+  if (!$('#searchView').hidden) return;
   const hasChannels = state.channels.length > 0;
   $('#empty').hidden = hasChannels;
   $('#chips').hidden = !hasChannels;
@@ -231,6 +232,112 @@ $('#manage').onclick = openDialog;
 $('#emptyManage').onclick = openDialog;
 $('#dlgClose').onclick = () => $('#dlg').close();
 
+// ---------- search -------------------------------------------------------------
+const cleanErr = (e) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+let searchSeq = 0;
+let searchCont = null;
+
+function videoCard(v) {
+  const card = $('#cardTpl').content.cloneNode(true).firstElementChild;
+  const url = `https://www.youtube.com/watch?v=${v.id}`;
+  card.classList.toggle('watched', watched.has(v.id));
+  card.querySelector('.thumb').href = url;
+  const img = card.querySelector('img');
+  img.onerror = () => { img.style.visibility = 'hidden'; };
+  img.src = `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`;
+  card.querySelector('.badge').textContent = v.live ? 'LIVE' : '';
+  card.querySelector('.duration').textContent = v.duration || '';
+  const title = card.querySelector('.title');
+  title.href = url;
+  title.textContent = v.title;
+  title.title = v.title;
+  const ch = card.querySelector('.channel');
+  ch.textContent = v.channel;
+  ch.onclick = () => { if (v.channelId) location.href = `https://www.youtube.com/channel/${v.channelId}`; };
+  card.querySelector('.sub').textContent = [v.views, v.published].filter(Boolean).join(' · ');
+  for (const a of card.querySelectorAll('a')) a.addEventListener('click', () => api.watched(v.id));
+  return card;
+}
+
+function channelRow(c) {
+  const row = $('#chanTpl').content.cloneNode(true).firstElementChild;
+  const img = row.querySelector('img');
+  img.onerror = () => { img.style.visibility = 'hidden'; };
+  img.src = c.thumbnail;
+  const a = row.querySelector('.chan-title');
+  a.href = `https://www.youtube.com/channel/${c.id}`;
+  a.textContent = c.title;
+  row.querySelector('.sub').textContent = [c.handle, c.subscribers].filter(Boolean).join(' · ');
+  const btn = row.querySelector('.chan-add');
+  const mark = () => { btn.textContent = '✓ In My Feed'; btn.disabled = true; };
+  if (state.channels.some((x) => x.id === c.id)) mark();
+  btn.onclick = async () => {
+    btn.disabled = true;
+    btn.textContent = 'Adding…';
+    try {
+      await api.import([{ id: c.id, title: c.title }]);
+      state.channels = (await api.state()).channels;
+      mark();
+      videos.set(c.id, parseFeed(await api.fetch(c.id, false), { id: c.id, title: c.title }));
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = 'Add to My Feed';
+      $('#searchStatus').textContent = cleanErr(e);
+    }
+  };
+  return row;
+}
+
+async function runSearch(query, more = false) {
+  const seq = ++searchSeq;
+  $('#searchTitle').textContent = `Results for “${query}”`;
+  $('#moreResults').hidden = true;
+  if (!more) {
+    $('#channelResults').replaceChildren();
+    $('#searchGrid').replaceChildren();
+    scrollTo(0, 0);
+  }
+  $('#searchStatus').textContent = 'Searching…';
+  try {
+    const r = await api.search(more ? { continuation: searchCont } : { query });
+    if (seq !== searchSeq) return; // a newer search started
+    if (!more) $('#channelResults').append(...r.channels.slice(0, 3).map(channelRow));
+    $('#searchGrid').append(...r.videos.map(videoCard));
+    searchCont = r.continuation;
+    $('#moreResults').hidden = !searchCont;
+    const n = $('#searchGrid').children.length;
+    $('#searchStatus').textContent = n ? '' : 'No videos found.';
+  } catch (e) {
+    if (seq === searchSeq) $('#searchStatus').textContent = `Search failed: ${cleanErr(e)}`;
+  }
+}
+
+// The view follows the URL hash: #search=… shows results, no hash shows the feed.
+function route() {
+  const m = location.hash.match(/^#search=(.*)$/);
+  const query = m ? decodeURIComponent(m[1]) : '';
+  $('#feedView').hidden = !!query;
+  $('#feedControls').hidden = !!query;
+  $('#searchView').hidden = !query;
+  if (query) $('#empty').hidden = true;
+  $('#q').value = query;
+  document.title = query ? `${query} – Search` : 'My Feed';
+  if (query) runSearch(query);
+  else { render(); }
+}
+addEventListener('hashchange', route);
+
+$('#searchForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = $('#q').value.trim();
+  if (!q) return;
+  const hash = `#search=${encodeURIComponent(q)}`;
+  if (location.hash === hash) runSearch(q); else location.hash = hash;
+  $('#q').blur();
+});
+$('#moreResults').onclick = () => runSearch(decodeURIComponent(location.hash.slice(8)), true);
+$('#home').onclick = (e) => { e.preventDefault(); if (location.hash) location.hash = ''; else scrollTo(0, 0); };
+
 // ---------- toolbar -----------------------------------------------------------
 for (const key of ['hideShorts', 'unwatchedOnly']) {
   $(`#${key}`).addEventListener('change', (e) => {
@@ -241,7 +348,9 @@ for (const key of ['hideShorts', 'unwatchedOnly']) {
 }
 $('#refresh').onclick = () => loadAll(true);
 addEventListener('keydown', (e) => {
-  if (e.key === 'r' && !e.metaKey && !e.ctrlKey && !e.altKey && !$('#dlg').open && document.activeElement.tagName !== 'INPUT') loadAll(true);
+  const typing = document.activeElement.tagName === 'INPUT';
+  if (e.key === 'r' && !e.metaKey && !e.ctrlKey && !e.altKey && !$('#dlg').open && !typing && !location.hash) loadAll(true);
+  if (e.key === '/' && !typing && !$('#dlg').open) { e.preventDefault(); $('#q').focus(); }
 });
 
 // ---------- start ---------------------------------------------------------------
@@ -252,6 +361,6 @@ addEventListener('keydown', (e) => {
   for (const k of document.querySelectorAll('.kbd')) k.textContent = state.isMac ? k.dataset.mac : k.dataset.other;
   $('#hideShorts').checked = state.prefs.hideShorts;
   $('#unwatchedOnly').checked = state.prefs.unwatchedOnly;
-  render();
+  route();
   if (state.channels.length) loadAll();
 })();

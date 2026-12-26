@@ -12,8 +12,14 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 #bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: rgba(15,15,15,.92); backdrop-filter: blur(12px); flex-wrap: wrap; }
 body.mac #bar { padding-left: 88px; min-height: 56px; -webkit-app-region: drag; }
 #bar > *, #bar .controls > * { -webkit-app-region: no-drag; }
-#bar h1 { font-size: 20px; margin: 0; font-weight: 600; }
-.controls { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#home { color: var(--text); text-decoration: none; font-size: 20px; font-weight: 600; white-space: nowrap; }
+#searchForm { flex: 1; display: flex; max-width: 640px; margin: 0 auto; min-width: 200px; }
+#searchForm input { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: var(--text); background: #121212; border: 1px solid #303030; border-right: 0; border-radius: 20px 0 0 20px; padding: 0 16px; height: 40px; }
+#searchForm input:focus { border-color: #1c62b9; outline: none; }
+#searchForm button { width: 64px; height: 40px; border-radius: 0 20px 20px 0; border: 1px solid #303030; background: #222; display: grid; place-items: center; padding: 0; }
+#searchForm svg { width: 22px; height: 22px; fill: var(--text); }
+.controls { display: flex; gap: 8px; align-items: center; }
+#filters { display: flex; gap: 8px; padding: 0 24px 8px; }
 .toggle { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); cursor: pointer; user-select: none; margin-right: 6px; }
 
 #chips { display: flex; gap: 8px; padding: 4px 24px 12px; overflow-x: auto; scrollbar-width: none; }
@@ -21,7 +27,7 @@ body.mac #bar { padding-left: 88px; min-height: 56px; -webkit-app-region: drag; 
 #chips button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 
 #status { color: var(--muted); margin: 0 24px 8px; min-height: 1.4em; }
-#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 28px 16px; padding: 0 24px 40px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 28px 16px; padding: 0 24px 40px; }
 
 .card .thumb { display: block; position: relative; aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; background: var(--panel); }
 .card img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -53,3 +59,18 @@ dialog h2 { margin: 0 0 12px; font-size: 18px; }
 #chanList a { color: var(--text); text-decoration: none; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #chanList button { padding: 4px 10px; font-size: 13px; }
 .dlg-foot { display: flex; justify-content: space-between; margin-top: 16px; }
+
+#searchView { padding-top: 4px; }
+#searchView h2 { font-size: 18px; margin: 4px 24px 4px; font-weight: 600; }
+#searchStatus { color: var(--muted); margin: 0 24px 12px; min-height: 1.4em; }
+#channelResults { display: flex; flex-direction: column; gap: 8px; padding: 0 24px 20px; }
+#channelResults:empty { display: none; }
+.chan { display: flex; align-items: center; gap: 16px; padding: 10px 12px; background: var(--panel); border-radius: 12px; }
+.chan img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; background: var(--panel-2); }
+.chan-meta { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.chan-title { color: var(--text); text-decoration: none; font-weight: 600; font-size: 15px; }
+.chan-add[disabled] { opacity: .7; cursor: default; }
+.card .duration { position: absolute; right: 8px; bottom: 8px; font-size: 12px; font-weight: 600; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,.8); }
+.card .duration:empty { display: none; }
+.more { display: flex; justify-content: center; padding: 0 0 40px; }
+@media (max-width: 720px) { #home { display: none; } }

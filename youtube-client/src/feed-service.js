@@ -4,6 +4,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { ipcMain, net, protocol } = require('electron');
 const settings = require('./settings');
+const innertube = require('./innertube');
 
 const SCHEME = 'ytc';
 const FEED_URL = `${SCHEME}://feed/`;
@@ -82,6 +83,7 @@ function setup(ses) {
     return { id, title };
   }
 
+  const yt = innertube.create(ses);
   const channels = () => settings.get('channels') || [];
 
   async function addChannel(input) {
@@ -137,6 +139,10 @@ function setup(ses) {
     return fresh.length;
   });
   handle('feed:watched', (videoId) => markWatched(videoId));
+  handle('feed:search', (req) => {
+    if (!req || (typeof req.query !== 'string' && typeof req.continuation !== 'string')) throw new Error('bad search');
+    return yt.search(req);
+  });
   handle('feed:prefs', (prefs) => {
     settings.set('feedPrefs', { ...(settings.get('feedPrefs') || {}), ...prefs });
   });

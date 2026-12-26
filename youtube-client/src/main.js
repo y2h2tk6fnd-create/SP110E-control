@@ -143,8 +143,48 @@ ipcMain.on('get-page-config', (e) => {
 // ---------------------------------------------------------------------------
 function withPage(fn) { return () => win && fn(win.webContents); }
 
+// Going back skips YouTube pages that were redirected to an app page (they'd
+// only redirect again) and app pages (the feed, search) when asked to.
+function goBackSkipping(wc, skipAppPages) {
+  const h = wc.navigationHistory;
+  const entries = h.getAllEntries();
+  for (let i = h.getActiveIndex() - 1; i >= 0; i--) {
+    const url = entries[i].url;
+    if (wouldRedirect(url)) continue;
+    if (skipAppPages && url.startsWith(feed.FEED_URL)) continue;
+    h.goToIndex(i);
+    return;
+  }
+}
+
+// ⌘E: to My Feed, and from My Feed back to wherever you were.
 function toggleFeed(wc) {
-  wc.loadURL(wc.getURL().startsWith(feed.FEED_URL) ? HOME : feed.FEED_URL);
+  if (!wc.getURL().startsWith(feed.FEED_URL)) wc.loadURL(feed.FEED_URL);
+  else goBackSkipping(wc, true);
+}
+
+// Whether appPageFor() would redirect this URL (without its side effects).
+function wouldRedirect(url) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  if (!/(^|\.)youtube\.com$/.test(u.hostname)) return false;
+  return u.pathname === '/results' || (settings.get('feedAsHome') && (u.pathname === '/' || u.pathname === ''));
+}
+
+// YouTube's home page and search results are replaced by the app's own pages.
+// Returns the app URL to show instead, or null to leave the page alone.
+function appPageFor(url) {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  if (!/(^|\.)youtube\.com$/.test(u.hostname)) return null;
+  if (u.pathname === '/results') {
+    const q = u.searchParams.get('search_query') || u.searchParams.get('q') || '';
+    return q ? `${feed.FEED_URL}#search=${encodeURIComponent(q)}` : feed.FEED_URL;
+  }
+  const isHome = u.pathname === '/' || u.pathname === '';
+  if (!isHome) { allowYouTubeHome = false; return null; }
+  if (settings.get('feedAsHome') && !allowYouTubeHome) return feed.FEED_URL;
+  return null;
 }
 
 // Finds the channel of whatever is on screen (channel page, video or Short)
@@ -212,13 +252,14 @@ function buildMenu() {
       submenu: [
         // Handled in 'before-input-event' so it works whatever has focus;
         // registerAccelerator: false just shows the shortcut in the menu.
-        { label: 'Switch Home / My Feed', accelerator: 'CmdOrCtrl+E', registerAccelerator: false, click: withPage(toggleFeed) },
+        { label: 'My Feed / Back', accelerator: 'CmdOrCtrl+E', registerAccelerator: false, click: withPage(toggleFeed) },
+        { label: 'YouTube Home Page', click: withPage((wc) => { allowYouTubeHome = true; wc.loadURL(HOME); }) },
         { label: 'Add This Channel to Feed', accelerator: 'CmdOrCtrl+Shift+A', click: withPage(addCurrentChannel) },
-        { label: 'Open My Feed at Launch', type: 'checkbox', checked: !!settings.get('startOnFeed'),
-          click: (i) => settings.set('startOnFeed', i.checked) },
+        { label: 'Use My Feed as Home', type: 'checkbox', checked: !!settings.get('feedAsHome'),
+          click: (i) => settings.set('feedAsHome', i.checked) },
         { type: 'separator' },
-        { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', click: withPage((wc) => wc.loadURL(HOME)) },
-        { label: 'Back', accelerator: 'CmdOrCtrl+[', click: withPage((wc) => wc.navigationHistory.goBack()) },
+        { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', click: withPage((wc) => wc.loadURL(homeUrl())) },
+        { label: 'Back', accelerator: 'CmdOrCtrl+[', click: withPage((wc) => goBackSkipping(wc, false)) },
         { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: withPage((wc) => wc.navigationHistory.goForward()) },
         { type: 'separator' },
         { label: 'Search…', accelerator: 'CmdOrCtrl+L', click: withPage((wc) =>
@@ -271,7 +312,10 @@ function buildMenu() {
 // ---------------------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------------------
-const homeUrl = () => (settings.get('startOnFeed') ? feed.FEED_URL : HOME);
+const homeUrl = () => (settings.get('feedAsHome') ? feed.FEED_URL : HOME);
+// Set by the "YouTube Home Page" menu item: show YouTube's real home page
+// until the next visit to any other page.
+let allowYouTubeHome = false;
 
 function createWindow(url = homeUrl()) {
   const bounds = settings.get('bounds') || { width: 1280, height: 800 };
@@ -334,8 +378,19 @@ function createWindow(url = homeUrl()) {
     return { action: 'deny' };
   });
   wc.on('will-navigate', (e, target) => {
-    if (!isInApp(target)) { e.preventDefault(); if (/^https?:/.test(target)) shell.openExternal(target); }
+    if (!isInApp(target)) { e.preventDefault(); if (/^https?:/.test(target)) shell.openExternal(target); return; }
+    const appPage = appPageFor(target);
+    if (appPage) { e.preventDefault(); wc.loadURL(appPage); }
   });
+  // YouTube moves between its pages without a full page load (the logo, its
+  // search bar), so those arrive here instead of 'will-navigate'.
+  const redirectToAppPage = (_e, target, isMainFrame) => {
+    if (isMainFrame === false) return;
+    const appPage = appPageFor(target);
+    if (appPage) setImmediate(() => wc.loadURL(appPage));
+  };
+  wc.on('did-navigate', redirectToAppPage);
+  wc.on('did-navigate-in-page', redirectToAppPage);
 
   // Videos watched anywhere in the app show as watched in My Feed.
   const noteWatched = (_e, target) => {
@@ -358,7 +413,7 @@ function createWindow(url = homeUrl()) {
 
   // Trackpad swipe (System Settings › Trackpad › "Swipe between pages") for back/forward.
   win.on('swipe', (_e, dir) => {
-    if (dir === 'right') wc.navigationHistory.goBack();
+    if (dir === 'right') goBackSkipping(wc, false);
     if (dir === 'left') wc.navigationHistory.goForward();
   });
 
