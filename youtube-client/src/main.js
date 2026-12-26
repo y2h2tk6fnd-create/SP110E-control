@@ -63,6 +63,18 @@ async function applyBlocker({ refresh = false } = {}) {
     return opts && opts.callerContext ? { ...result, scripts: [] } : result;
   };
   blocker.on('request-blocked', () => { blockedCount++; scheduleStatusUpdate(); });
+  if (process.env.YTC_DEBUG) {
+    // Requests to YouTube or its video servers that a filter blocked or
+    // redirected, with the filter responsible.
+    const isYt = (url) => /(^|\.)(youtube\.com|googlevideo\.com|ytimg\.com)$/.test(new URL(url).hostname);
+    const log = (kind) => (request, result) => {
+      if (!isYt(request.url)) return;
+      const filter = result && result.filter ? result.filter.toString() : '?';
+      console.log(`[${kind}] ${request.type} ${request.url.slice(0, 160)}\n          by filter: ${filter}`);
+    };
+    blocker.on('request-blocked', log('blocked'));
+    blocker.on('request-redirected', log('redirected'));
+  }
   if (settings.get('adBlock')) blocker.enableBlockingInSession(ses());
 }
 
@@ -291,6 +303,14 @@ function createWindow(url = homeUrl()) {
     });
     wc.on('render-process-gone', (_e, d) => console.log('[page crashed]', d.reason));
     wc.on('did-fail-load', (_e, code, desc, url) => console.log('[load failed]', code, desc, url));
+    // YouTube API and video requests that failed, to see what breaks playback.
+    const filter = { urls: ['*://*.youtube.com/*', '*://*.googlevideo.com/*'] };
+    ses().webRequest.onCompleted(filter, (d) => {
+      if (d.statusCode >= 400) console.log(`[http ${d.statusCode}] ${d.method} ${d.url.slice(0, 160)}`);
+    });
+    ses().webRequest.onErrorOccurred(filter, (d) => {
+      if (d.error !== 'net::ERR_BLOCKED_BY_CLIENT') console.log(`[net error] ${d.error} ${d.method} ${d.url.slice(0, 160)}`);
+    });
   }
 
   wc.setWindowOpenHandler(({ url: target }) => {
