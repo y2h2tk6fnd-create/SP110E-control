@@ -194,13 +194,53 @@ if (location.hostname.endsWith('youtube.com') && window.top === window) {
     ytd-watch-flexy[ytc-layout] #below > #related ytd-item-section-renderer > #contents,
     ytd-watch-flexy[ytc-layout] #below > #related #items.ytd-watch-next-secondary-results-renderer {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-      gap: 4px 16px;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 24px 16px;
     }
+    /* Homepage-style cards: thumbnail on top, full width; title below.
+       YouTube uses two kinds of items for recommendations; both are covered. */
+    ytd-watch-flexy[ytc-layout] #below > #related :is(.yt-lockup-view-model, .yt-lockup-view-model-wiz) {
+      flex-direction: column !important;
+      align-items: stretch !important;
+      width: 100% !important;
+    }
+    ytd-watch-flexy[ytc-layout] #below > #related [class*="lockup-view-model"][class*="content-image"] {
+      width: 100% !important;
+      max-width: none !important;
+      flex: none !important;
+      margin: 0 0 12px 0 !important;
+      padding: 0 !important;
+    }
+    ytd-watch-flexy[ytc-layout] #below > #related [class*="lockup-view-model"][class*="metadata"] { padding: 0 !important; }
+    ytd-watch-flexy[ytc-layout] #below > #related ytd-compact-video-renderer { margin: 0 !important; }
+    ytd-watch-flexy[ytc-layout] #below > #related ytd-compact-video-renderer #dismissible { flex-direction: column !important; }
+    ytd-watch-flexy[ytc-layout] #below > #related ytd-compact-video-renderer ytd-thumbnail {
+      width: 100% !important;
+      height: auto !important;
+      aspect-ratio: 16 / 9;
+      flex: none !important;
+      margin: 0 0 12px 0 !important;
+    }
+    ytd-watch-flexy[ytc-layout] #below > #related ytd-compact-video-renderer ytd-thumbnail #thumbnail { height: 100% !important; }
+    ytd-watch-flexy[ytc-layout] #below > #related ytd-compact-video-renderer .details { padding: 0 !important; }
+    ytd-watch-flexy[ytc-layout] #below > #related #video-title { font-size: 1.6rem !important; line-height: 2.2rem !important; }
+    [ytc-hidden] { display: none !important; }
     ytd-watch-flexy[ytc-layout] #below > #related :is(yt-related-chip-cloud-renderer, ytd-continuation-item-renderer, ytd-item-section-renderer) {
       grid-column: 1 / -1;
     }
   `;
+
+  // YouTube's "Recommendations not quite right?" feedback box: found by its
+  // text, since its markup changes. Only short items are checked, so a video
+  // whose title happens to contain the phrase isn't hidden.
+  const HIDE_TEXT = /recommendations not quite right/i;
+  function hideFeedbackBox(related) {
+    for (const el of related.querySelectorAll('#contents > *, #items > *')) {
+      if (el.hasAttribute('ytc-hidden')) continue;
+      if (el.querySelector('a[href*="/watch"]')) continue; // a video, not the box
+      if (HIDE_TEXT.test(el.textContent || '')) el.setAttribute('ytc-hidden', '');
+    }
+  }
 
   function arrangeWatch() {
     if (!location.pathname.startsWith('/watch')) return;
@@ -212,6 +252,7 @@ if (location.hostname.endsWith('youtube.com') && window.top === window) {
     const below = flexy.querySelector('#below');
     if (!comments || !related || !secondary || !below) return;
     flexy.setAttribute('ytc-layout', '');
+    hideFeedbackBox(related);
     if (flexy.hasAttribute('is-two-columns_')) {
       if (comments.parentElement !== secondary) secondary.appendChild(comments);
       if (related.parentElement !== below) below.appendChild(related);
