@@ -150,7 +150,7 @@ ipcMain.handle('feed:add-from-page', async (e, href) => {
 });
 
 ipcMain.on('get-page-config', (e) => {
-  e.returnValue = { blockedCodecs: blockedCodecs(), adSkipper: settings.get('adSkipper') };
+  e.returnValue = { blockedCodecs: blockedCodecs(), adSkipper: settings.get('adSkipper'), debug: !!process.env.YTC_DEBUG };
 });
 
 // ---------------------------------------------------------------------------

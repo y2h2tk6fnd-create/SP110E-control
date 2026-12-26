@@ -139,6 +139,11 @@ if (location.hostname.endsWith('youtube.com') && window.top === window) {
     .ytc-btn:hover { background: var(--yt-spec-button-chip-background-hover, rgba(255,255,255,0.2)); }
     .ytc-btn svg { width: 20px; height: 20px; fill: currentColor; }
     #ytc-feed-btn { margin-right: 8px; }
+    #ytc-feed-btn.ytc-floating {
+      position: fixed; left: 16px; bottom: 16px; z-index: 2147483647; margin: 0;
+      color: #fff; background: #272727; box-shadow: 0 2px 10px rgba(0,0,0,.5);
+    }
+    #ytc-feed-btn.ytc-floating:hover { background: #3f3f3f; }
     #ytc-add-btn { margin-left: 8px; }
     #ytc-add-btn[disabled] { cursor: default; opacity: 0.8; }
     @media (max-width: 656px) { #ytc-feed-btn .ytc-label { display: none; } }
@@ -155,12 +160,50 @@ if (location.hostname.endsWith('youtube.com') && window.top === window) {
     return b;
   }
 
+  const visible = (el) => !!el && el.getClientRects().length > 0;
+  const debug = (...a) => { if (config.debug) console.warn('[ytc]', ...a); };
+
+  // Where the button goes: before YouTube's own buttons on the right of the
+  // top bar. Several layouts are tried; only a visible one is used.
+  function topBarSpot() {
+    const candidates = [
+      ['ytd-masthead #end #buttons', 'before'],
+      ['#masthead #end #buttons', 'before'],
+      ['ytd-masthead #end', 'prepend'],
+      ['#masthead-container #end', 'prepend'],
+      ['ytd-masthead ytd-topbar-menu-button-renderer', 'before'],
+      ['ytd-masthead #avatar-btn', 'before'],
+    ];
+    for (const [sel, how] of candidates) {
+      for (const el of document.querySelectorAll(sel)) if (visible(el)) return { el, how, sel };
+    }
+    return null;
+  }
+
+  let startedAt = Date.now();
+  let reported = '';
   function feedButton() {
-    if (document.getElementById('ytc-feed-btn')) return;
-    const end = document.querySelector('ytd-masthead #end');
-    if (!end) return;
-    end.prepend(makeButton('ytc-feed-btn', `${FEED_ICON}<span class="ytc-label">My Feed</span>`,
-      'Open My Feed', () => ipcRenderer.send('feed:open')));
+    const existing = document.getElementById('ytc-feed-btn');
+    if (existing && visible(existing) && !existing.classList.contains('ytc-floating')) return;
+    const spot = topBarSpot();
+    if (spot) {
+      if (existing) existing.remove();
+      const b = makeButton('ytc-feed-btn', `${FEED_ICON}<span class="ytc-label">My Feed</span>`,
+        'Open My Feed', () => ipcRenderer.send('feed:open'));
+      if (spot.how === 'before') spot.el.before(b); else spot.el.prepend(b);
+      if (reported !== spot.sel) { reported = spot.sel; debug('My Feed button placed at', spot.sel); }
+      return;
+    }
+    // No top bar found (YouTube changed its layout, or the page has none):
+    // after a few seconds, use a floating button so there is always one.
+    if (!existing && Date.now() - startedAt > 3000) {
+      const b = makeButton('ytc-feed-btn', `${FEED_ICON}<span class="ytc-label">My Feed</span>`,
+        'Open My Feed', () => ipcRenderer.send('feed:open'));
+      b.classList.add('ytc-floating');
+      document.body.appendChild(b);
+      const m = document.querySelector('ytd-masthead, #masthead');
+      debug('top bar not found, using floating button. masthead:', m ? m.outerHTML.slice(0, 400) : 'none');
+    }
   }
 
   // The channel link of the video being watched.
@@ -197,6 +240,6 @@ if (location.hostname.endsWith('youtube.com') && window.top === window) {
     refresh();
     setInterval(() => { if (!document.hidden) refresh(); }, 1000);
     // YouTube's own event for in-app navigation.
-    document.addEventListener('yt-navigate-finish', () => setTimeout(refresh, 300));
+    document.addEventListener('yt-navigate-finish', () => { startedAt = Date.now(); setTimeout(refresh, 300); });
   });
 }
