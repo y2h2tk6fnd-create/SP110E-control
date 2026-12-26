@@ -2,7 +2,7 @@ const fs = require('fs/promises');
 const path = require('path');
 const { app, net } = require('electron');
 const { ElectronBlocker } = require('@ghostery/adblocker-electron');
-const { lists, maxAgeMs } = require('./filters');
+const { lists, exceptions, maxAgeMs } = require('./filters');
 
 const cachePath = () => path.join(app.getPath('userData'), 'engine.bin');
 
@@ -25,7 +25,7 @@ async function buildFresh() {
   return engine;
 }
 
-async function loadBlocker({ forceRefresh = false } = {}) {
+async function loadEngine(forceRefresh) {
   if (!forceRefresh) {
     try { return await readCache(); } catch { /* fall through */ }
   }
@@ -38,6 +38,14 @@ async function loadBlocker({ forceRefresh = false } = {}) {
     if (buf) return ElectronBlocker.deserialize(new Uint8Array(buf));
     throw err;
   }
+}
+
+async function loadBlocker({ forceRefresh = false } = {}) {
+  const engine = await loadEngine(forceRefresh);
+  // Applied after loading (not baked into the cache) so changes to the
+  // exceptions take effect without re-downloading the lists.
+  engine.updateFromDiff({ added: exceptions });
+  return engine;
 }
 
 module.exports = { loadBlocker };
