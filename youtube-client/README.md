@@ -26,7 +26,7 @@ npm start
 
 A page that shows the newest uploads from channels you choose, newest first. It doesn't need a YouTube account or an API key.
 
-- **Open it:** press **Control + E** (the Control key, on a Mac too) to switch between YouTube's home page and My Feed. It's also under **History → Switch Home / My Feed**. To land on it every time the app starts, turn on **History → Open My Feed at Launch**.
+- **Open it:** press **⌘E** (Ctrl+E on Windows/Linux) to switch between YouTube's home page and My Feed. It's also under **History → Switch Home / My Feed**. To land on it every time the app starts, turn on **History → Open My Feed at Launch**.
 - **Add channels in any of these ways:**
   - Click **Channels** and paste an @handle, a channel link, a video link or a channel ID.
   - While watching a video or a Short, or browsing a channel, choose **History → Add This Channel to Feed** (⇧⌘A).

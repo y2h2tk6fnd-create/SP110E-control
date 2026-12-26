@@ -212,7 +212,7 @@ function buildMenu() {
       submenu: [
         // Handled in 'before-input-event' so it works whatever has focus;
         // registerAccelerator: false just shows the shortcut in the menu.
-        { label: 'Switch Home / My Feed', accelerator: 'Ctrl+E', registerAccelerator: false, click: withPage(toggleFeed) },
+        { label: 'Switch Home / My Feed', accelerator: 'CmdOrCtrl+E', registerAccelerator: false, click: withPage(toggleFeed) },
         { label: 'Add This Channel to Feed', accelerator: 'CmdOrCtrl+Shift+A', click: withPage(addCurrentChannel) },
         { label: 'Open My Feed at Launch', type: 'checkbox', checked: !!settings.get('startOnFeed'),
           click: (i) => settings.set('startOnFeed', i.checked) },
@@ -300,10 +300,10 @@ function createWindow(url = homeUrl()) {
   wc.setMaxListeners(100);
   win.once('ready-to-show', () => win.show());
 
-  // Control+E (the Control key on a Mac too): switch between YouTube's home
-  // page and My Feed.
+  // ⌘E (Ctrl+E on Windows/Linux): switch between YouTube's home page and My Feed.
   wc.on('before-input-event', (e, input) => {
-    if (input.type === 'keyDown' && input.control && !input.meta && !input.alt && !input.shift && input.key.toLowerCase() === 'e') {
+    const cmd = isMac ? input.meta && !input.control : input.control && !input.meta;
+    if (input.type === 'keyDown' && cmd && !input.alt && !input.shift && input.key.toLowerCase() === 'e') {
       e.preventDefault();
       toggleFeed(wc);
     }
