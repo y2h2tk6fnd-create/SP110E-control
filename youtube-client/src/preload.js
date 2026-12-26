@@ -91,20 +91,61 @@ if (config.blockedCodecs.length) {
 let skipperOn = config.adSkipper;
 ipcRenderer.on('ad-skipper', (_e, on) => { skipperOn = on; });
 
+const ytcDebug = (...a) => { if (config.debug) console.warn('[ytc]', ...a); };
+
+// A separate ad video is short. When YouTube stitches the ad into the video
+// stream itself, the <video> element's duration is the whole stream, and
+// jumping to its end would end (or break) the real video. Those ads are
+// muted and sped through instead.
+const MAX_SEPARATE_AD_SECONDS = 180;
+let speeding = null; // { video, rate, muted } while speeding through a stitched ad
+
+function restoreSpeed() {
+  if (!speeding) return;
+  const { video, rate, muted } = speeding;
+  speeding = null;
+  video.playbackRate = rate;
+  video.muted = muted;
+  ytcDebug('skipper: ad over, normal speed restored');
+}
+
 function tick() {
-  if (!skipperOn) return;
+  if (!skipperOn) { restoreSpeed(); return; }
   const player = document.querySelector('#movie_player');
   if (!player) return;
-  if (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')) {
-    const video = player.querySelector('video');
-    if (video && Number.isFinite(video.duration) && video.duration > 0) {
+  const video = player.querySelector('video');
+  const adShowing = player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting');
+  if (!adShowing) { restoreSpeed(); return; }
+  if (video && Number.isFinite(video.duration) && video.duration > 0) {
+    if (video.duration <= MAX_SEPARATE_AD_SECONDS) {
+      if (video.currentTime < video.duration - 0.5) {
+        ytcDebug(`skipper: separate ad (${Math.round(video.duration)}s), jumping to its end`);
+        video.muted = true;
+        video.currentTime = video.duration;
+      }
+    } else if (!speeding) {
+      ytcDebug(`skipper: ad inside the video stream (${Math.round(video.duration)}s), muting and speeding through`);
+      speeding = { video, rate: video.playbackRate, muted: video.muted };
       video.muted = true;
-      video.currentTime = video.duration;
+      video.playbackRate = 16;
     }
   }
   document.querySelectorAll(
     '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-overlay-close-button'
-  ).forEach((b) => b.click());
+  ).forEach((b) => { ytcDebug('skipper: clicking skip button'); b.click(); });
+}
+
+// Debug mode: report errors from the video element itself.
+let watchedVideo = null;
+function watchVideoErrors() {
+  if (!config.debug) return;
+  const video = document.querySelector('#movie_player video');
+  if (!video || video === watchedVideo) return;
+  watchedVideo = video;
+  video.addEventListener('error', () => {
+    const err = video.error;
+    ytcDebug('video element error:', err ? `code ${err.code} ${err.message}` : 'unknown');
+  });
 }
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -119,5 +160,15 @@ window.addEventListener('DOMContentLoaded', () => {
   };
   // The skip button appears a few seconds into an ad without a class change, so
   // also poll lightly, but only while the page is visible.
-  setInterval(() => { if (!document.hidden) { attach(); tick(); } }, 1000);
+  setInterval(() => { if (!document.hidden) { attach(); tick(); watchVideoErrors(); } }, 1000);
+  // YouTube shows "Something went wrong" in its own error screen.
+  if (config.debug) {
+    new MutationObserver(() => {
+      const msg = document.querySelector('#movie_player .ytp-error-content-wrap-reason, #movie_player .ytp-error');
+      if (msg && msg.textContent.trim() && msg.dataset.ytcLogged !== '1') {
+        msg.dataset.ytcLogged = '1';
+        ytcDebug('player error screen:', msg.textContent.trim().slice(0, 200));
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
 });
