@@ -134,6 +134,21 @@ ipcMain.on('blocker:scriptlets', (e, url) => {
   e.returnValue = scripts;
 });
 
+// On-page buttons (preload.js), only from YouTube pages.
+const fromYouTube = (e) => {
+  try { return /(^|\.)youtube\.com$/.test(new URL(e.senderFrame.url).hostname); } catch { return false; }
+};
+ipcMain.on('feed:open', (e) => { if (fromYouTube(e)) e.sender.loadURL(feed.FEED_URL); });
+ipcMain.handle('feed:add-from-page', async (e, href) => {
+  if (!fromYouTube(e)) return { error: 'forbidden' };
+  try {
+    const { channel, added } = await feedService.addChannel(href);
+    return { added, title: channel.title };
+  } catch (err) {
+    return { error: err.message };
+  }
+});
+
 ipcMain.on('get-page-config', (e) => {
   e.returnValue = { blockedCodecs: blockedCodecs(), adSkipper: settings.get('adSkipper') };
 });
